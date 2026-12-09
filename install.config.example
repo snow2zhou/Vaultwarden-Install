@@ -1,0 +1,28 @@
+# ============================================================
+# Vaultwarden 安装配置模板
+# 用法：复制为 install.config 并填写，双击 install.bat 后选「1) 按配置文件安装」
+# 留空的项会使用发布包内 deploy.config 的值；没有 install*.config 时脚本会交互询问
+# ============================================================
+
+# ---- 安装位置与服务 ----
+InstallPath=D:\Program Files\Vaultwarden
+DataPath=D:\ProgramData\Vaultwarden
+BackupPath=
+ServiceName=Vaultwarden
+ServiceDisplayName=Vaultwarden
+
+# ---- 监听与域名 ----
+Address=127.0.0.1
+Port=8000
+Domain=https://vw.example.com
+
+# ---- 数据库（留空=安装时交互询问）----
+# 可选：sqlite / postgresql / mysql
+DbType=sqlite
+# SQLite 留空则使用 <DataPath>\db.sqlite3
+DbSqlitePath=
+DbHost=localhost
+DbName=vaultwarden
+DbUser=vaultwarden
+DbPassword=
+DbPort=

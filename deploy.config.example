@@ -1,0 +1,35 @@
+# ============================================================
+# Vaultwarden 部署配置（install / update / uninstall / reinstall 共用）
+# 用法：复制本文件为 deploy.config，按实际环境修改后随发布包分发
+# ============================================================
+
+# ---- Windows ----
+# 程序目录（放 vaultwarden.exe / web-vault / .env / WinSW）
+InstallPath=C:\Program Files\Vaultwarden
+# 数据目录（rsa_key 私钥、数据库、附件、sends、config.json）—— 务必备份
+DataPath=C:\ProgramData\Vaultwarden
+# 备份根目录（update/uninstall/reinstall 自动留最近 3 份）
+BackupPath=C:\ProgramData\Vaultwarden-backup
+# Windows 服务名 / 显示名
+ServiceName=Vaultwarden
+ServiceDisplayName=Vaultwarden
+# 监听地址与端口（127.0.0.1 表示仅本机，由反向代理转发）
+Address=127.0.0.1
+Port=8000
+# 对外访问地址（Web Vault 必须 HTTPS，正式环境请填 https://...）
+Domain=https://vw.example.com
+
+# ---- Nginx 反向代理（package.bat 自动生成 <服务名>.conf）----
+# 站点域名（nginx server_name；留空则从 Domain 自动提取）
+NginxDomain=vw.example.com
+# 证书路径为占位示例，生成配置后请按实际环境修改，再 nginx -t && systemctl reload nginx
+SslCert=/etc/nginx/ssl/vw.example.com/fullchain.pem
+SslKey=/etc/nginx/ssl/vw.example.com/privkey.pem
+# 附件 / Send 上传大小上限
+MaxBodySize=100m
+
+# ---- Linux（同一份配置，shell 脚本读取以下键）----
+LinuxInstallPath=/opt/vaultwarden
+LinuxDataPath=/var/lib/vaultwarden
+LinuxBackupPath=/opt/vaultwarden-backup
+RunUser=vaultwarden

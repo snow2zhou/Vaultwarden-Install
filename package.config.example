@@ -1,0 +1,71 @@
+# ============================================================
+# Vaultwarden 离线部署包 · 打包配置模板
+# 用法：复制为任意 xxx.config（如 package.config），修改后：
+#   双击 package.bat → 选 1 → 选择该配置文件
+# 打包脚本据此编译程序、下载 web-vault、烘焙配置并生成完整离线包
+# ============================================================
+
+# ---- 构建参数 ----
+# 版本号（写入程序版本与产物文件名）
+Version=1.0.0
+# Cargo 编译 profile：release-low（默认，快）/ release（fat LTO，很慢）/ ci（最快）
+CargoProfile=release-low
+# 离线包压缩格式：tar.gz（默认，快）/ zip（兼容性好但慢）
+ArchiveFormat=tar.gz
+# 编译并发数（可选）：内存不足时填 1，留空由 cargo 自动决定
+CargoJobs=
+# Linux 二进制路径（可选）：留空则本包只支持 Windows
+# 在 Linux/WSL 上用 packaging/linux/build.sh 编译后，把 target/<profile>/vaultwarden 路径填这里
+LinuxBinaryPath=
+# 数据库后端 feature：sqlite / mysql / postgresql（可多选，逗号分隔）
+# 不支持 MSSQL/SQL Server（Diesel 无对应后端）；Windows 构建建议保留 vendored_openssl
+# Windows 未预装客户端库时可加 pg_bundled / mysql_bundled，由 Cargo 下载并编译 C 源码
+# 例：postgresql,pg_bundled,mysql,mysql_bundled,vendored_openssl
+DbFeatures=sqlite,vendored_openssl
+# web-vault 版本（与 Docker 镜像中的版本一致即可）
+WebVaultVersion=v2026.10.1
+# 可选：事先手动下载 bw_web_v*.tar.gz 并解压到该目录（目录内需有 index.html）
+# 留空时默认使用 .\offline-cache\web-vault；仍不存在才会联网下载
+WebVaultLocalDir=
+# Cargo 离线依赖目录（可选）：联网运行 prepare-offline.ps1 后自动生成
+# 留空时默认使用 .\offline-cache\cargo-vendor 与 cargo-config.toml
+CargoVendorDir=
+# 直接复用本机 cargo 缓存（更快，跳过 vendor）：1=启用，留空=不用
+CargoUseLocalCache=
+# 外部 Vaultwarden 源码目录（可选）：留空=用本仓库源码；填 fetch-latest.ps1 拉取的目录
+VaultwardenSourceDir=
+# 使用 fetch-latest.ps1 生成的 versions.json 中的版本号：1=启用
+UseFetchedVersions=
+# ---- 安装时数据库选择 ----
+# 留空=安装时交互询问；可预设 sqlite / postgresql / mysql
+DbType=
+DbHost=localhost
+DbName=vaultwarden
+DbUser=vaultwarden
+DbPassword=
+# PostgreSQL/MySQL 端口（留空则按类型默认 5432/3306）
+DbPort=
+DbSqlitePath=
+
+# ---- Windows 部署参数 ----
+InstallPath=C:\Program Files\Vaultwarden
+DataPath=C:\ProgramData\Vaultwarden
+BackupPath=C:\ProgramData\Vaultwarden-backup
+ServiceName=Vaultwarden
+ServiceDisplayName=Vaultwarden
+Address=127.0.0.1
+Port=8000
+Domain=https://vw.example.com
+
+# ---- Linux 部署参数 ----
+LinuxInstallPath=/opt/vaultwarden
+LinuxDataPath=/var/lib/vaultwarden
+LinuxBackupPath=/opt/vaultwarden-backup
+RunUser=vaultwarden
+
+# ---- Nginx 反向代理 ----
+NginxDomain=vw.example.com
+# 证书路径为占位示例，请按实际环境修改后再 nginx -t
+SslCert=/etc/nginx/ssl/vw.example.com/fullchain.pem
+SslKey=/etc/nginx/ssl/vw.example.com/privkey.pem
+MaxBodySize=100m

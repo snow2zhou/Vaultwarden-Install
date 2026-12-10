@@ -75,10 +75,11 @@ Vaultwarden-Linux-<版本>-<时间戳>.tar.gz
 Vaultwarden-Linux-<版本>-<时间戳>/
 ```
 
-若要在编译后**直接安装到本机**：
+脚本**不会自动安装**。编译完成后会同时生成部署目录和 `.tar.gz` 压缩包。如需安装到本机，进入目录单独执行：
 
 ```bash
-./build-offline.sh --install
+cd Vaultwarden-Linux-<版本>-<时间戳>
+sudo bash install.sh
 ```
 
 脚本已兼容 `sudo bash build-offline.sh`，但推荐普通用户编译、再单独 `sudo bash install.sh`。

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 在 Linux 上离线编译并生成可一键安装/更新/卸载/重装的部署包
-# 用法：./build-offline.sh          只生成部署包
-#       ./build-offline.sh --install 生成后直接在本机安装
+# 用法：./build-offline.sh
+# 构建完成后不会自动安装；请解压生成的 tar.gz 后单独执行 sudo bash install.sh
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")" && pwd)"
 cd "$KIT"
@@ -168,12 +168,10 @@ echo '==> [3/4] 打包 ...'
 tar -czf "$PKG.tar.gz" "$PKG"
 
 echo '==> [4/4] 完成'
-echo "   部署包：$KIT/$PKG.tar.gz"
-echo "   目录：$KIT/$PKG"
-if [ "${1:-}" = "--install" ]; then
-  echo '==> 在本机安装 ...'
-  cd "$PKG"
-  bash ./install.sh
-else
-  echo '   复制到其他 Linux 机器后：tar -xzf <包> && cd <目录> && sudo bash install.sh'
-fi
+echo "   部署目录：$KIT/$PKG"
+echo "   部署压缩包：$KIT/$PKG.tar.gz"
+echo ''
+echo '如需安装：'
+echo "   cd \"$KIT/$PKG\" && sudo bash install.sh"
+echo '或将 tar.gz 复制到其他 Linux 机器：'
+echo '   tar -xzf <包> && cd <目录> && sudo bash install.sh'

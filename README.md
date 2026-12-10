@@ -63,9 +63,11 @@ sudo bash install.sh
 ```
 `install.sh` 会先让你选「按配置文件安装 / 手动交互」；配置文件即包内的 `install-linux.config`。
 
-**编译后直接装到本机：**
+**编译脚本不会自动安装。** 编译完成后会同时留下部署目录和 `.tar.gz` 压缩包；如需安装，进入目录单独执行：
+
 ```bash
-./build-offline.sh --install
+cd Vaultwarden-Linux-<版本>-<时间戳>
+sudo bash install.sh
 ```
 
 ## 四、说明

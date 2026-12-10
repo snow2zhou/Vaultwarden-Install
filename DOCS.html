@@ -88,9 +88,10 @@ cd Vaultwarden-Linux-xxx
 sudo bash install.sh
 </code></pre>
 <p><code>install.sh</code> 会先让你选「按配置文件安装 / 手动交互」；配置文件即包内的 <code>install-linux.config</code>。</p>
-<p><strong>编译后直接装到本机：</strong></p>
+<p><strong>编译脚本不会自动安装。</strong> 编译完成后会同时留下部署目录和 <code>.tar.gz</code> 压缩包；如需安装，进入目录单独执行：</p>
 <p>```bash</p>
-<p>./build-offline.sh --install</p>
+<p>cd Vaultwarden-Linux-&lt;版本&gt;-&lt;时间戳&gt;</p>
+<p>sudo bash install.sh</p>
 <pre><code>
 
 ## 四、说明
@@ -185,9 +186,10 @@ sudo bash install.sh
 Vaultwarden-Linux-&lt;版本&gt;-&lt;时间戳&gt;.tar.gz
 Vaultwarden-Linux-&lt;版本&gt;-&lt;时间戳&gt;/
 </code></pre>
-<p>若要在编译后<strong>直接安装到本机</strong>：</p>
+<p>脚本<strong>不会自动安装</strong>。编译完成后会同时生成部署目录和 <code>.tar.gz</code> 压缩包。如需安装到本机，进入目录单独执行：</p>
 <p>```bash</p>
-<p>./build-offline.sh --install</p>
+<p>cd Vaultwarden-Linux-&lt;版本&gt;-&lt;时间戳&gt;</p>
+<p>sudo bash install.sh</p>
 <pre><code>
 
 脚本已兼容 `sudo bash build-offline.sh`，但推荐普通用户编译、再单独 `sudo bash install.sh`。

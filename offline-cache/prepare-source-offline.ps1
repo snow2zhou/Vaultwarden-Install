@@ -2,8 +2,11 @@
 # 通过 prepare-source-offline.bat 启动；也可命令行执行
 param(
   [string]$CacheDir = '',
+  [string]$Mirror = '',
+  [switch]$Manual,
   [switch]$SkipLockUpdate,
-  [switch]$RegenerateLock
+  [switch]$RegenerateLock,
+  [switch]$ForceVendor
 )
 $ErrorActionPreference = 'Stop'
 $src = $PSScriptRoot
@@ -18,14 +21,36 @@ if (-not (Test-Path (Join-Path $src 'Cargo.toml'))) {
   throw '当前目录没有 Cargo.toml。请把本脚本复制到 Vaultwarden 源码根目录后再双击运行。'
 }
 
+$autoDetected = $false
 if (-not $CacheDir) {
+  # 自动识别 offline-cache：从源码目录向上查找（最多 10 层）
+  # 优先按目录名 offline-cache 识别，其次按缓存标记（cargo-vendor / cargo-config.toml / web-vault）
+  $markers = @('cargo-vendor', 'cargo-config.toml', 'web-vault')
   $cur = $src
-  for ($i = 0; $i -lt 5; $i++) {
-    $cur = Split-Path -Parent $cur
-    if (-not $cur) { break }
-    if (Test-Path (Join-Path $cur 'cargo-vendor')) { $CacheDir = $cur; break }
+  for ($i = 0; $i -lt 10; $i++) {
+    $parent = Split-Path -Parent $cur
+    if (-not $parent -or $parent -eq $cur) { break }
+    if ((Split-Path -Leaf $parent) -ieq 'offline-cache') { $CacheDir = $parent; break }
+    foreach ($m in $markers) {
+      if (Test-Path (Join-Path $parent $m)) { $CacheDir = $parent; break }
+    }
+    if ($CacheDir) { break }
+    $cur = $parent
   }
 }
+if (-not $CacheDir) {
+  # 源码目录不在 offline-cache 内时，再找同级的 offline-cache
+  $cur = $src
+  for ($i = 0; $i -lt 10; $i++) {
+    $parent = Split-Path -Parent $cur
+    if (-not $parent -or $parent -eq $cur) { break }
+    $sibling = Join-Path $parent 'offline-cache'
+    if (Test-Path $sibling) { $CacheDir = $sibling; break }
+    $cur = $parent
+  }
+}
+if ($CacheDir) { $autoDetected = $true }
+if ($autoDetected) { Write-Host "==> 自动识别 offline-cache 目录：$CacheDir" }
 if (-not $CacheDir) {
   $CacheDir = Read-Host '请输入 offline-cache 目录路径（可把文件夹拖进窗口）'
 }
@@ -36,6 +61,55 @@ $CacheDir = (Resolve-Path $CacheDir).Path
 $vendorDir = Join-Path $CacheDir 'cargo-vendor'
 $vendorCfg = Join-Path $CacheDir 'cargo-config.toml'
 New-Item -ItemType Directory -Force -Path $vendorDir | Out-Null
+
+# 手动/跳过模式下按本机路径重写 vendor 配置（避免沿用其他机器的绝对路径）
+function Write-VendorConfig {
+  param([string]$Path, [string]$Directory)
+  $dirText = $Directory.Replace('\', '/').TrimEnd('/')
+  $cfgText = @"
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "$dirText"
+"@
+  [System.IO.File]::WriteAllText($Path, $cfgText, $noBom)
+}
+
+# 镜像源：rsproxy / ustc / sjtu / tuna，也可直接填 sparse+... 索引 URL；off 强制官方源
+if (-not $Mirror) { $Mirror = [string]$env:VW_CARGO_MIRROR }
+$mirrorUrls = @{
+  rsproxy = 'sparse+https://rsproxy.cn/index/'
+  ustc    = 'sparse+https://mirrors.ustc.edu.cn/crates.io-index/'
+  sjtu    = 'sparse+https://mirror.sjtu.edu.cn/crates.io-index/'
+  tuna    = 'sparse+https://mirrors.tuna.tsinghua.edu.cn/crates.io-index/'
+}
+if ($Mirror -and $Mirror -ine 'off') {
+  $key = $Mirror.Trim().ToLowerInvariant()
+  $index = if ($mirrorUrls.ContainsKey($key)) { $mirrorUrls[$key] } else { $Mirror.Trim() }
+  $env:CARGO_REGISTRIES_CRATES_IO_INDEX = $index
+  Write-Host "==> 使用 crates.io 镜像：$index"
+} elseif ($Mirror -ieq 'off') {
+  $env:CARGO_REGISTRIES_CRATES_IO_INDEX = 'sparse+https://index.crates.io/'
+  Write-Host '==> 强制使用官方 sparse 源'
+}
+$env:CARGO_NET_RETRY = '5'
+
+# 已有可用 vendor（非空且配置不旧于 Cargo.lock）时，跳过联网下载和逐包解包
+$vendorItems = @(Get-ChildItem -LiteralPath $vendorDir -Directory -ErrorAction SilentlyContinue)
+if ($Manual) {
+  Write-Host '==> 手动模式：不执行任何联网 cargo 命令'
+  if ($vendorItems.Count -eq 0) {
+    throw "手动模式需要在 $vendorDir 中事先放好 cargo-vendor（可从另一台机器复制），然后重新运行。"
+  }
+  $skipNetwork = $true
+} else {
+  $lock = Join-Path $src 'Cargo.lock'
+  $cfgTime = if (Test-Path $vendorCfg) { (Get-Item $vendorCfg).LastWriteTime } else { [datetime]::MinValue }
+  $lockTime = if (Test-Path $lock) { (Get-Item $lock).LastWriteTime } else { [datetime]::MaxValue }
+  $skipNetwork = -not $ForceVendor -and $vendorItems.Count -gt 0 -and (Test-Path $vendorCfg) -and $cfgTime -ge $lockTime
+  if ($skipNetwork) { Write-Host '==> 检测到已有 vendor 且新于 Cargo.lock，跳过下载与解包' }
+}
 
 Write-Host "==> [1/4] 检查并注入 bundled feature ..."
 $cargo = Join-Path $src 'Cargo.toml'
@@ -58,6 +132,11 @@ if ($t -notmatch '(?m)^pq-sys\s*=') {
 }
 [System.IO.File]::WriteAllText($cargo, $t, $noBom)
 
+if ($skipNetwork) {
+  Write-Host '==> [2/4] 跳过 Cargo.lock 联网更新（已有 vendor）'
+  Write-Host '==> [3/4] 按本机路径写入 vendor 配置'
+  Write-VendorConfig -Path $vendorCfg -Directory $vendorDir
+} else {
 Write-Host "==> [2/4] 更新 Cargo.lock（需联网）..."
 if ($SkipLockUpdate) {
   Write-Host '   已跳过（指定 -SkipLockUpdate）'
@@ -84,8 +163,10 @@ if ($proc.ExitCode -ne 0) { throw "cargo vendor 失败（退出码 $($proc.ExitC
 $configText = Get-Content $outFile -Raw
 [System.IO.File]::WriteAllText($vendorCfg, $configText, $noBom)
 Remove-Item -Force $outFile, $errFile -ErrorAction SilentlyContinue
+}
 
 Write-Host '==> [4/4] 完成！'
+if ($Manual) { Write-Host '   手动模式：未执行联网下载' }
 Write-Host "   vendor 目录：$vendorDir"
 Write-Host "   vendor 配置：$vendorCfg"
 Write-Host '   构建时请在配置中设置：'

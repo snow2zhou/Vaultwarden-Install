@@ -1,5 +1,15 @@
 [source.crates-io]
 replace-with = "vendored-sources"
 
+[source."git+https://github.com/microsoft/mimalloc?rev=1c842769cd1ef35f044f659804806505b58f0b48#1c842769cd1ef35f044f659804806505b58f0b48"]
+git = "https://github.com/microsoft/mimalloc"
+rev = "1c842769cd1ef35f044f659804806505b58f0b48"
+replace-with = "vendored-sources"
+
+[source."git+https://github.com/ramosbugs/openidconnect-rs?rev=9edc936b331641cf3e4841bd192c9268ad70e004#9edc936b331641cf3e4841bd192c9268ad70e004"]
+git = "https://github.com/ramosbugs/openidconnect-rs"
+rev = "9edc936b331641cf3e4841bd192c9268ad70e004"
+replace-with = "vendored-sources"
+
 [source.vendored-sources]
-directory = "E:/offline-cache/cargo-vendor"
+directory = "F:/Programs/Vaultwarden-Install-main/offline-cache/cargo-vendor"

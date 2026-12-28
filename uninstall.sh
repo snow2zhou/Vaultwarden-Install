@@ -30,6 +30,7 @@ rm -f "/etc/systemd/system/$ServiceName.service"
 systemctl daemon-reload
 
 echo "==> [3/3] 删除程序目录 $InstallPath"
+cd /
 rm -rf "$InstallPath"
 if [ "${REMOVE_DATA:-0}" = "1" ]; then
   rm -rf "$DataPath"

@@ -5,6 +5,8 @@
 # ============================================================
 
 # ---- 安装位置与服务 ----
+# 多实例部署时，InstallPath/DataPath/ServiceName/Port 必须全部独立；
+# 否则会覆盖另一个 Vaultwarden 的 .env 或共用数据库。
 InstallPath=D:\Program Files\Vaultwarden
 DataPath=D:\ProgramData\Vaultwarden
 BackupPath=
@@ -26,3 +28,7 @@ DbName=vaultwarden
 DbUser=vaultwarden
 DbPassword=
 DbPort=
+# 客户端运行库目录（可选；留空=自动扫描各盘 Program Files、PATH 与现有服务配置）
+# 非标准安装目录时填写，例如：
+# MySqlClientDir=D:\Program Files\MariaDB 13.1
+# PostgreSqlDir=C:\Program Files\PostgreSQL\18

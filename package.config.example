@@ -18,10 +18,27 @@ CargoJobs=
 # 在 Linux/WSL 上用 packaging/linux/build.sh 编译后，把 target/<profile>/vaultwarden 路径填这里
 LinuxBinaryPath=
 # 数据库后端 feature：sqlite / mysql / postgresql（可多选，逗号分隔）
-# 不支持 MSSQL/SQL Server（Diesel 无对应后端）；Windows 构建建议保留 vendored_openssl
-# Windows 未预装客户端库时可加 pg_bundled / mysql_bundled，由 Cargo 下载并编译 C 源码
-# 例：postgresql,pg_bundled,mysql,mysql_bundled,vendored_openssl
-DbFeatures=sqlite,vendored_openssl
+# 不支持 MSSQL/SQL Server（Diesel 无对应后端）。
+# Vaultwarden 1.38+ 已移除 vendored_openssl / pg_bundled / mysql_bundled。
+# 使用 mysql/postgresql 时，脚本会自动扫描各盘符 Program Files 下的 MariaDB/MySQL/PostgreSQL；
+# 也可在下方显式指定安装根目录（编译机需要开发库，安装目标机也需要对应客户端运行库，安装脚本会检测）。
+DbFeatures=sqlite
+# MySQL/MariaDB 安装根目录（如 D:\Program Files\MariaDB 13.1）；留空=自动探测
+MySqlClientDir=
+# 可选：客户端版本覆盖（如 3.4.12 或 8.0.32）；留空=从头文件自动读取
+MySqlClientVersion=
+# 可选：链接库文件名（MariaDB 常用 libmariadb，MySQL 常用 mysqlclient）；留空=自动判断
+MySqlClientLibName=
+# PostgreSQL 安装根目录（如 D:\Program Files\PostgreSQL\17）；留空=自动探测
+PostgreSqlDir=
+# 是否使用 vcpkg 自动探测数据库客户端（仅 Windows/MSVC 编译有效）
+# 0（默认）=禁用 vcpkg（设置 VCPKGRS_DISABLE/NO_VCPKG），使用上方目录或自动扫描各盘 Program Files；
+# 1=允许 vcpkg（跳过上方本地开发库检测，由 vcpkg 提供 mariadb/libpq 静态库）
+# 也可用环境变量 VW_USE_VCPKG=1 临时覆盖为启用
+UseVcpkg=0
+# 是否把数据库客户端运行库（libpq.dll / libmariadb.dll 及其 OpenSSL 等依赖）一并打包进离线包
+# 1（默认）=是，目标机无需另装 PostgreSQL/MariaDB 客户端；0=否，目标机需安装对应客户端运行库
+BundleDbDlls=1
 # web-vault 版本（与 Docker 镜像中的版本一致即可）
 WebVaultVersion=v2026.10.1
 # 可选：事先手动下载 bw_web_v*.tar.gz 并解压到该目录（目录内需有 index.html）
@@ -48,6 +65,8 @@ DbPort=
 DbSqlitePath=
 
 # ---- Windows 部署参数 ----
+# 多实例部署时，InstallPath/DataPath/ServiceName/Port 必须全部独立；
+# 否则安装时会覆盖另一个 Vaultwarden 的 .env 或共用数据库。
 InstallPath=C:\Program Files\Vaultwarden
 DataPath=C:\ProgramData\Vaultwarden
 BackupPath=C:\ProgramData\Vaultwarden-backup

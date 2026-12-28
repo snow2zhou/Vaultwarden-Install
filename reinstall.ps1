@@ -6,7 +6,6 @@ $extra = if ($Source) { "-Source `"$Source`"" } else { '' }
 if ($Force) { $extra += ' -Force' }
 if ($RestoreFrom) { $extra += " -RestoreFrom `"$RestoreFrom`"" }
 Request-VwAdmin $PSCommandPath $extra
-if (-not $Source) { $Source = $PSScriptRoot }
 
 $cfg = Read-VwConfig
 $installPath = Get-Vw $cfg 'InstallPath' 'C:\Program Files\Vaultwarden'
@@ -18,11 +17,18 @@ $address     = Get-Vw $cfg 'Address' '127.0.0.1'
 $port        = Get-Vw $cfg 'Port' '8000'
 $domain      = Get-Vw $cfg 'Domain' "http://localhost:$port"
 
+if (-not $Source) {
+  $Source = Resolve-VwUpdateSource -installPath $installPath -scriptRoot $PSScriptRoot -explicit ''
+}
+
 Write-Host '=============================================='
 Write-Host ' Vaultwarden 一键重装（Windows）'
 Write-Host " 发布包: $Source | 程序: $installPath"
 Write-Host '=============================================='
 try {
+  if (-not $Source) {
+    throw "未找到重装包。请把新离线包解压到 $installPath\updates\，或运行 reinstall.bat -Source <新包目录>。"
+  }
   if (-not (Test-Path (Join-Path $Source 'vaultwarden.exe'))) { throw "发布包结构不正确：$Source" }
   if (-not $Force) {
     Write-Host ''
@@ -30,6 +36,9 @@ try {
     $ans = Read-Host '确认重装请输入 Y（其他任意输入取消）'
     if ($ans -ne 'Y' -and $ans -ne 'y') { Write-Host '已取消重装。'; return }
   }
+
+  $preDbType = ([string](Get-Vw $cfg 'DbType' 'sqlite')).Trim().ToLowerInvariant()
+  $dbClientDir = Assert-VwPackageDatabaseClients $Source $preDbType $cfg
 
   Write-Host "==> [1/6] 停止并删除旧服务 $serviceName ..."
   Stop-VwService $serviceName
@@ -42,8 +51,16 @@ try {
   if (Test-Path $envFile) { Copy-Item $envFile (Join-Path $bak '.env') -Force }
   Write-Host "   备份完成：$bak"
 
-  Write-Host "==> [3/6] 删除旧程序目录 $installPath ..."
-  Remove-Item $installPath -Recurse -Force -ErrorAction SilentlyContinue
+  Write-Host "==> [3/6] 删除旧程序文件（保留维护脚本、配置与 updates） ..."
+  foreach ($old in @(
+    (Join-Path $installPath 'vaultwarden.exe'),
+    (Join-Path $installPath 'web-vault'),
+    (Join-Path $installPath "${serviceName}-service.exe"),
+    (Join-Path $installPath "${serviceName}-service.xml")
+  )) {
+    Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue
+  }
+  New-Item -ItemType Directory -Force -Path $installPath | Out-Null
 
   if (-not (Test-Path $dataPath)) {
     $restore = $RestoreFrom
@@ -66,12 +83,22 @@ try {
   Copy-VwBundle $Source $installPath
   if (Test-Path (Join-Path $bak '.env')) { Copy-Item (Join-Path $bak '.env') $envFile -Force }
   $envFile = Write-VwEnv $installPath $dataPath $address $port $domain
-  Test-VwBinary $installPath
+  $cfg['InstallPath'] = $installPath
+  $cfg['DataPath'] = $dataPath
+  $cfg['BackupPath'] = $backupPath
+  $cfg['ServiceName'] = $serviceName
+  $cfg['ServiceDisplayName'] = $displayName
+  $cfg['Address'] = $address
+  $cfg['Port'] = $port
+  $cfg['Domain'] = $domain
+  Write-VwDeployConfig $installPath $cfg | Out-Null
+  Test-VwBinary $installPath $dbClientDir
 
   Write-Host "==> [6/6] 注册服务 $serviceName 并启动 ..."
-  $wrapper = Write-VwWrapper $installPath $serviceName $displayName $envFile
+  $wrapper = Write-VwWrapper $installPath $serviceName $displayName $envFile $dbClientDir
   Register-VwService $wrapper $serviceName
   if (-not (Wait-VwHealthy $port $serviceName $wrapper $address)) { throw "重装后健康检查未通过，请检查上方日志" }
+  Complete-VwUpdateSource $installPath $Source
 
   Write-Host ''
   Write-Host '==> 重装完成！'

@@ -1,6 +1,6 @@
 ﻿# Vaultwarden 一键卸载（Windows）
 # 双击 uninstall.bat 运行；默认保留数据目录，-RemoveData 才删除数据
-param([switch]$Force, [switch]$RemoveData)
+param([switch]$Force, [switch]$RemoveData, [switch]$ClearLegacyGlobalEnv)
 . "$PSScriptRoot\vw-common.ps1"
 $extra = ''
 if ($Force) { $extra += ' -Force' }
@@ -12,6 +12,7 @@ $installPath = Get-Vw $cfg 'InstallPath' 'C:\Program Files\Vaultwarden'
 $dataPath    = Get-Vw $cfg 'DataPath' 'C:\ProgramData\Vaultwarden'
 $backupPath  = Get-Vw $cfg 'BackupPath' "$dataPath-backup"
 $serviceName = Get-Vw $cfg 'ServiceName' 'Vaultwarden'
+$port        = Get-Vw $cfg 'Port' '8000'
 
 Write-Host '=============================================='
 Write-Host ' Vaultwarden 一键卸载（Windows）'
@@ -42,7 +43,16 @@ try {
   netsh advfirewall firewall delete rule name="Vaultwarden $serviceName" 2>$null | Out-Null
 
   Write-Host "==> [4/4] 删除程序目录 $installPath ..."
-  Remove-Item $installPath -Recurse -Force
+  Push-Location $env:TEMP
+  try {
+    Remove-Item $installPath -Recurse -Force
+  } finally {
+    Pop-Location
+  }
+  if ($ClearLegacyGlobalEnv) {
+    Write-Host '==> 清理旧版遗留的全局环境变量（仅删除与当前实例匹配的值）...'
+    Clear-VwLegacyGlobalEnv $installPath $dataPath $port
+  }
   if ($RemoveData) {
     Remove-Item $dataPath -Recurse -Force
     Write-Host "   数据目录已删除：$dataPath"

@@ -73,6 +73,7 @@ sudo bash install.sh
 ## 四、说明
 
 - 编译使用包内 `cargo-vendor`，脚本会生成临时 `cargo-config-linux.toml`，路径自动指向当前 kit 目录，**不依赖 Windows 上生成的绝对路径配置**
-- 生成的 `db-features.txt` 记录本包编译进去的数据库后端，安装时选择未编译的后端会被拒绝
+- 生成的 `db-features.txt` 记录本包编译进去的数据库后端，安装/重装/更新前会检测对应运行库；Windows 打包默认 `BundleDbDlls=1`，会把 `libpq.dll` / `libmariadb.dll` 及其 OpenSSL、VC 运行库等依赖一起打包，目标机无需另装数据库客户端
+- 安装目录提供 `restore-backup.bat` / `restore-backup.sh`，可从备份目录一键恢复数据并重启服务
 - Nginx 配置证书路径是占位值，启用前需修改并 `nginx -t`
 - Web Vault 必须 HTTPS；生产环境建议在反代上启用 TLS

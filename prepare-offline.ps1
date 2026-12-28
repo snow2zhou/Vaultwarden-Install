@@ -91,8 +91,7 @@ if (-not $SkipCargo) {
   if ($proc.ExitCode -ne 0) {
     throw "cargo vendor 失败（退出码 $($proc.ExitCode)）：$errText"
   }
-  $text = Get-Content $outFile -Raw
-  [System.IO.File]::WriteAllText($vendorCfg, $text, (New-Object System.Text.UTF8Encoding($false)))
+  New-VwCargoConfig $vendorDir (Join-Path $root 'Cargo.lock') $vendorCfg
   Remove-Item -Force $outFile, $errFile -ErrorAction SilentlyContinue
   Write-Host "   vendor 目录：$vendorDir"
   Write-Host "   vendor 配置：$vendorCfg"

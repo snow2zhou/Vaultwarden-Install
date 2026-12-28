@@ -32,7 +32,7 @@
    build-linux-kit.bat
    # 选 1 选配置文件，或选 2 手动输入
    ```
-   产物：`dist\Vaultwarden-Linux-BuildKit-<配置名>-<时间戳>.tar.gz`
+   产物：`dist\Vaultwarden-Linux-BuildKit-<配置名>-<版本>-<时间戳>.tar.gz`
 
 ---
 
@@ -46,6 +46,10 @@
 | CMake | `cmake --version` | 执行 `./prepare-buildtools.sh`（联网下载 CMake 到 `buildtools/`）。GitHub 被重置时会自动试 cmake.org；也可手动下载 `cmake-*-linux-x86_64.tar.gz` 放进 `buildtools/` 后重跑，或用 `CMAKE_URL=<地址>` 指定源 |
 | Perl | `perl -v` | `vendored_openssl` 需要；用系统包管理器安装（一般已自带） |
 | C++ 编译器 | `c++ --version` | `pg_bundled` / `mysql_bundled` / `vendored_openssl` 需要；执行 `sudo apt install -y build-essential` 或 `sudo yum install -y gcc-c++` |
+| PostgreSQL 客户端开发库（`DbFeatures` 含 `postgresql`） | `pkg-config --exists libpq` 或 `pg_config --version` | `sudo apt install -y pkg-config libpq-dev`；RHEL/Rocky：`sudo dnf install -y pkgconf-pkg-config libpq-devel`；Alpine：`sudo apk add pkgconf libpq-dev` |
+| MySQL/MariaDB 客户端开发库（`DbFeatures` 含 `mysql`） | `pkg-config --exists libmariadb \|\| pkg-config --exists mysqlclient` | `sudo apt install -y pkg-config libmariadb-dev`（或 `default-libmysqlclient-dev`）；RHEL/Rocky：`sudo dnf install -y pkgconf-pkg-config mariadb-connector-c-devel`；Alpine：`sudo apk add pkgconf mariadb-dev` |
+
+> `build-offline.sh` 编译前会自动检测上述数据库客户端开发库，`install.sh` / `update.sh` / `reinstall.sh` 运行前会检测目标机运行库（PostgreSQL：`libpq5`/`libpq`；MariaDB/MySQL：`libmariadb3`/`mariadb-connector-c`）。缺失时脚本会打印安装命令并等待：装好后按回车自动重试，输入 `q` 退出；非交互环境直接中止。
 
 ```bash
 tar -xzf Vaultwarden-Linux-BuildKit-xxx.tar.gz

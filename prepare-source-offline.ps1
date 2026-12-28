@@ -62,18 +62,90 @@ $vendorDir = Join-Path $CacheDir 'cargo-vendor'
 $vendorCfg = Join-Path $CacheDir 'cargo-config.toml'
 New-Item -ItemType Directory -Force -Path $vendorDir | Out-Null
 
-# 手动/跳过模式下按本机路径重写 vendor 配置（避免沿用其他机器的绝对路径）
-function Write-VendorConfig {
-  param([string]$Path, [string]$Directory)
-  $dirText = $Directory.Replace('\', '/').TrimEnd('/')
-  $cfgText = @"
-[source.crates-io]
-replace-with = "vendored-sources"
+# 查找 cargo.exe：优先 PATH，其次 Rust 默认安装位置（Start-Process 不依赖当前 PATH）
+function Resolve-VwCargoExe {
+  $cmd = Get-Command 'cargo' -CommandType Application -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  $candidates = @()
+  if ($env:CARGO_HOME) { $candidates += (Join-Path $env:CARGO_HOME 'bin\cargo.exe') }
+  if ($env:USERPROFILE) { $candidates += (Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe') }
+  if ($env:LOCALAPPDATA) { $candidates += (Join-Path $env:LOCALAPPDATA 'Programs\Rust\.cargo\bin\cargo.exe') }
+  foreach ($c in $candidates) {
+    if ($c -and (Test-Path -LiteralPath $c)) { return $c }
+  }
+  return ''
+}
 
-[source.vendored-sources]
-directory = "$dirText"
-"@
-  [System.IO.File]::WriteAllText($Path, $cfgText, $noBom)
+# 按本机路径写完整 vendor 配置：除 crates.io 外，还要替换 Cargo.lock 中的 git 依赖
+function Write-VendorConfig {
+  param([string]$Path, [string]$Directory, [string]$LockFile)
+  $dirText = $Directory.Replace('\', '/').TrimEnd('/')
+  $lines = @()
+  $lines += '[source.crates-io]'
+  $lines += 'replace-with = "vendored-sources"'
+  $seen = @{}
+  if ($LockFile -and (Test-Path -LiteralPath $LockFile)) {
+    foreach ($line in (Get-Content -LiteralPath $LockFile -Encoding UTF8)) {
+      if ($line -notmatch '^source = "(git\+[^"]+)"') { continue }
+      $sourceId = $Matches[1]
+      if ($seen.ContainsKey($sourceId)) { continue }
+      $seen[$sourceId] = $true
+      $rest = $sourceId -replace '^git\+', ''
+      $query = ''
+      $hashIdx = $rest.IndexOf('#')
+      if ($hashIdx -ge 0) { $rest = $rest.Substring(0, $hashIdx) }
+      $qIdx = $rest.IndexOf('?')
+      if ($qIdx -ge 0) {
+        $query = $rest.Substring($qIdx + 1)
+        $url = $rest.Substring(0, $qIdx)
+      } else {
+        $url = $rest
+      }
+      $lines += ''
+      $lines += ('[source."' + $sourceId + '"]')
+      $lines += ('git = "' + $url + '"')
+      if ($query) {
+        foreach ($part in ($query -split '&')) {
+          if (-not $part) { continue }
+          $eq = $part.IndexOf('=')
+          if ($eq -gt 0) {
+            $lines += ($part.Substring(0, $eq) + ' = "' + $part.Substring($eq + 1) + '"')
+          }
+        }
+      }
+      $lines += 'replace-with = "vendored-sources"'
+    }
+  }
+  $lines += ''
+  $lines += '[source.vendored-sources]'
+  $lines += ('directory = "' + $dirText + '"')
+  [System.IO.File]::WriteAllText($Path, (($lines -join "`n") + "`n"), $noBom)
+}
+
+function Test-VendorGitComplete {
+  param([string]$Directory, [string]$LockFile)
+  if (-not (Test-Path -LiteralPath $LockFile)) { return $true }
+  $lines = @(Get-Content -LiteralPath $LockFile -Encoding UTF8)
+  for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i] -notmatch '^name = "([^"]+)"') { continue }
+    $pkg = $Matches[1]
+    $ver = ''
+    $isGit = $false
+    $limit = [Math]::Min($i + 8, $lines.Count)
+    for ($j = $i + 1; $j -lt $limit; $j++) {
+      $l = $lines[$j]
+      if ($l -match '^\[\[package\]\]') { break }
+      if ($l -match '^version = "([^"]+)"') { $ver = $Matches[1] }
+      elseif ($l -match '^source = "git\+') { $isGit = $true }
+    }
+    if ($isGit -and $ver) {
+      if (-not (Test-Path -LiteralPath (Join-Path $Directory "$pkg-$ver")) -and
+          -not (Test-Path -LiteralPath (Join-Path $Directory $pkg))) {
+        return $false
+      }
+    }
+  }
+  return $true
 }
 
 # 镜像源：rsproxy / ustc / sjtu / tuna，也可直接填 sparse+... 索引 URL；off 强制官方源
@@ -107,7 +179,9 @@ if ($Manual) {
   $lock = Join-Path $src 'Cargo.lock'
   $cfgTime = if (Test-Path $vendorCfg) { (Get-Item $vendorCfg).LastWriteTime } else { [datetime]::MinValue }
   $lockTime = if (Test-Path $lock) { (Get-Item $lock).LastWriteTime } else { [datetime]::MaxValue }
-  $skipNetwork = -not $ForceVendor -and $vendorItems.Count -gt 0 -and (Test-Path $vendorCfg) -and $cfgTime -ge $lockTime
+  $gitComplete = Test-VendorGitComplete $vendorDir $lock
+  if (-not $gitComplete) { Write-Host '==> vendor 缺少 Cargo.lock 中的 Git 依赖，将联网补齐 ...' }
+  $skipNetwork = -not $ForceVendor -and $vendorItems.Count -gt 0 -and (Test-Path $vendorCfg) -and $cfgTime -ge $lockTime -and $gitComplete
   if ($skipNetwork) { Write-Host '==> 检测到已有 vendor 且新于 Cargo.lock，跳过下载与解包' }
 }
 
@@ -132,36 +206,40 @@ if ($t -notmatch '(?m)^pq-sys\s*=') {
 }
 [System.IO.File]::WriteAllText($cargo, $t, $noBom)
 
+$cargoExe = Resolve-VwCargoExe
+if (-not $skipNetwork -and -not $cargoExe) {
+  throw '未找到 cargo.exe。请先安装 Rust（https://rustup.rs/），或把 %USERPROFILE%\.cargo\bin 加入 PATH；若只是从其他电脑复制完整 cargo-vendor，请运行 prepare-source-offline-manual.bat。'
+}
+
 if ($skipNetwork) {
   Write-Host '==> [2/4] 跳过 Cargo.lock 联网更新（已有 vendor）'
   Write-Host '==> [3/4] 按本机路径写入 vendor 配置'
-  Write-VendorConfig -Path $vendorCfg -Directory $vendorDir
+  Write-VendorConfig -Path $vendorCfg -Directory $vendorDir -LockFile (Join-Path $src 'Cargo.lock')
 } else {
 Write-Host "==> [2/4] 更新 Cargo.lock（需联网）..."
 if ($SkipLockUpdate) {
   Write-Host '   已跳过（指定 -SkipLockUpdate）'
 } elseif ($RegenerateLock) {
   Write-Host '   ! 完整重建 Cargo.lock（可能把依赖升到与源码不兼容的版本）'
-  $p = Start-Process -FilePath 'cargo' -ArgumentList 'generate-lockfile' -WorkingDirectory $src -NoNewWindow -Wait -PassThru
+  $p = Start-Process -FilePath $cargoExe -ArgumentList 'generate-lockfile' -WorkingDirectory $src -NoNewWindow -Wait -PassThru
   if ($p.ExitCode -ne 0) { throw "cargo generate-lockfile 失败（退出码 $($p.ExitCode)）" }
 } else {
   $action = if (Test-Path (Join-Path $src 'Cargo.lock')) { 'fetch' } else { 'generate-lockfile' }
   Write-Host "   cargo $action（保留现有版本，只增补新依赖）"
-  $p = Start-Process -FilePath 'cargo' -ArgumentList $action -WorkingDirectory $src -NoNewWindow -Wait -PassThru
+  $p = Start-Process -FilePath $cargoExe -ArgumentList $action -WorkingDirectory $src -NoNewWindow -Wait -PassThru
   if ($p.ExitCode -ne 0) { throw "cargo $action 失败（退出码 $($p.ExitCode)）" }
 }
 
 Write-Host "==> [3/4] 生成 cargo vendor 到 $vendorDir ..."
 $outFile = Join-Path $env:TEMP "vw-vendor-out-$([guid]::NewGuid()).txt"
 $errFile = Join-Path $env:TEMP "vw-vendor-err-$([guid]::NewGuid()).txt"
-$proc = Start-Process -FilePath 'cargo' `
+$proc = Start-Process -FilePath $cargoExe `
   -ArgumentList @('vendor', '--versioned-dirs', "`"$vendorDir`"") `
   -WorkingDirectory $src -NoNewWindow -Wait -PassThru `
   -RedirectStandardOutput $outFile -RedirectStandardError $errFile
 $errText = Get-Content $errFile -Raw -ErrorAction SilentlyContinue
 if ($proc.ExitCode -ne 0) { throw "cargo vendor 失败（退出码 $($proc.ExitCode)）：$errText" }
-$configText = Get-Content $outFile -Raw
-[System.IO.File]::WriteAllText($vendorCfg, $configText, $noBom)
+Write-VendorConfig -Path $vendorCfg -Directory $vendorDir -LockFile (Join-Path $src 'Cargo.lock')
 Remove-Item -Force $outFile, $errFile -ErrorAction SilentlyContinue
 }
 

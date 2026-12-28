@@ -77,20 +77,41 @@ if (-not $SourceDir) {
 if (-not $SourceDir -or -not (Test-Path (Join-Path $SourceDir 'Cargo.toml'))) {
   throw "请设置 VaultwardenSourceDir，或用 -SourceDir 指定已解压的 Vaultwarden 源码目录"
 }
-if (-not $VendorDir) { $VendorDir = Join-Path $kitRoot '..\deploy\offline-cache\cargo-vendor' }
-if (-not $WebVaultDir) { $WebVaultDir = Join-Path $kitRoot '..\deploy\offline-cache\web-vault' }
+if (-not $VendorDir) {
+  $localVendorDir = Join-Path $kitRoot 'offline-cache\cargo-vendor'
+  if (Test-Path $localVendorDir) { $VendorDir = $localVendorDir }
+  else { $VendorDir = Join-Path $kitRoot '..\deploy\offline-cache\cargo-vendor' }
+}
+if (-not $WebVaultDir) {
+  $localWebVaultDir = Join-Path $kitRoot 'offline-cache\web-vault'
+  if (Test-Path (Join-Path $localWebVaultDir 'index.html')) { $WebVaultDir = $localWebVaultDir }
+  else { $WebVaultDir = Join-Path $kitRoot '..\deploy\offline-cache\web-vault' }
+}
+if (-not (Test-Path $VendorDir)) {
+  throw "cargo vendor 目录不存在：$VendorDir。请先运行 prepare-offline.ps1，或用 -VendorDir 指定目录。"
+}
 $vendorMark = Get-ChildItem -Path $VendorDir -Recurse -Filter '.cargo-checksum.json' -File -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $vendorMark) {
-  Write-Host '! vendor 目录看起来为空，请先运行 prepare-offline.ps1'
+  throw "cargo vendor 目录为空或不完整：$VendorDir。请先运行 prepare-offline.ps1，或用 -VendorDir 指定目录。"
 }
 if (-not (Test-Path (Join-Path $WebVaultDir 'index.html'))) {
-  throw "web-vault 不存在：$WebVaultDir"
+  throw "web-vault 不存在：$WebVaultDir。请先运行 prepare-offline.ps1，或用 -WebVaultDir 指定包含 index.html 的目录。"
 }
 
+$version = (Vw 'Version' '').Trim().TrimStart('v')
+if (-not $version) {
+  $cargoToml = Join-Path $SourceDir 'Cargo.toml'
+  if (Test-Path -LiteralPath $cargoToml) {
+    $hit = Select-String -LiteralPath $cargoToml -Pattern '^\s*version\s*=\s*"([^"]+)"' | Select-Object -First 1
+    if ($hit) { $version = $hit.Matches[0].Groups[1].Value }
+  }
+}
+if (-not $version) { $version = '1.0.0' }
+$version = $version.TrimStart('v') -replace '[^\w\.\-]', '-'
 $name = [System.IO.Path]::GetFileNameWithoutExtension($Config) -replace '(?i)^package-', ''
 if (-not $name) { $name = 'linux' }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$stage = Join-Path $OutDir "Vaultwarden-Linux-BuildKit-$name-$stamp"
+$stage = Join-Path $OutDir "Vaultwarden-Linux-BuildKit-$name-$version-$stamp"
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
@@ -114,7 +135,7 @@ if ($cmakePkg) {
 }
 
 Write-Host '==> 复制脚本并生成配置 ...'
-foreach ($f in @('vw-common.sh','install.sh','update.sh','uninstall.sh','reinstall.sh','reset-admin-password.sh')) {
+foreach ($f in @('vw-common.sh','install.sh','update.sh','uninstall.sh','reinstall.sh','restore-backup.sh','reset-admin-password.sh')) {
   Copy-Item -Force (Join-Path $ScriptsDir $f) (Join-Path $stage $f)
 }
 Copy-Item -Force (Join-Path $kitRoot 'build-offline.sh') (Join-Path $stage 'build-offline.sh')
@@ -125,7 +146,7 @@ Copy-Item -Force (Join-Path $kitRoot 'QUICKSTART.md') (Join-Path $stage 'QUICKST
 
 $buildCfg = @(
   '# Linux 离线构建参数（由 package.config 生成）',
-  "Version=$(Vw 'Version' '1.0.0')",
+  "Version=$version",
   "DbFeatures=$(Vw 'DbFeatures' 'sqlite')",
   "CargoProfile=$(Vw 'CargoProfile' 'release-low')",
   "CargoJobs=$(Vw 'CargoJobs' '')",

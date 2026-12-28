@@ -13,8 +13,16 @@ echo '=============================================='
 [ -f "$SRC/vaultwarden" ] || { echo '发布包不完整：缺少 Linux 版 vaultwarden（该包可能只含 Windows 版 vaultwarden.exe，请在打包配置中设置 LinuxBinaryPath 后重新打包）'; exit 1; }
 [ -d "$SRC/web-vault" ] || { echo '发布包不完整：缺少 web-vault'; exit 1; }
 
+DB_TYPE="${DbType:-sqlite}"
+if ! vw_require_runtime_database_client "$DB_TYPE"; then
+  echo '数据库客户端运行库未就绪，已取消安装。'
+  exit 1
+fi
+
 mkdir -p "$DataPath"
 vw_copy_bundle "$SRC"
+[ -f "$SRC/deploy.config" ] && cp -f "$SRC/deploy.config" "$InstallPath/deploy.config"
+[ -f "$SRC/install-linux.config" ] && cp -f "$SRC/install-linux.config" "$InstallPath/install-linux.config"
 ENV_FILE="$(vw_write_env)"
 
 if ! id -u "$RunUser" >/dev/null 2>&1; then
@@ -53,6 +61,8 @@ cat <<EOF
   服务管理   systemctl status|restart|stop $ServiceName
   访问地址   $Domain（本机 http://127.0.0.1:$Port）
   数据目录   $DataPath（含 rsa_key 私钥与 db.sqlite3，务必备份）
+  维护脚本   $InstallPath/update.sh / reinstall.sh / uninstall.sh / reset-admin-password.sh
+  更新方式   将新离线包解压到 $InstallPath/updates/ 后运行 $InstallPath/update.sh（无需再填参数）
   HTTPS      包内 $ServiceName.conf 为 Nginx 反代示例（证书路径是占位值），
              请自行复制到 /etc/nginx/sites-available/ 并修改后启用：
              sudo cp "$SRC/$ServiceName.conf" /etc/nginx/sites-available/$ServiceName.conf

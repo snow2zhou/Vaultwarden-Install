@@ -5,6 +5,7 @@
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")" && pwd)"
 cd "$KIT"
+. "$KIT/vw-common.sh"
 
 read_cfg() {
   local file="$1" key="$2" default="$3" val
@@ -24,6 +25,10 @@ echo '=============================================='
 echo ' Vaultwarden Linux 离线构建'
 echo " 版本: $VERSION | profile: $PROFILE | features: $FEATURES"
 echo '=============================================='
+if ! vw_require_build_database_clients "$FEATURES"; then
+  echo '数据库客户端开发库未就绪，已取消构建。'
+  exit 1
+fi
 if [ "$(id -u)" -eq 0 ]; then
   echo '! 检测到以 root 运行：编译阶段不需要 root，建议用普通用户执行 ./build-offline.sh'
   echo '  仅 --install 步骤需要 root，可在编译完成后单独 sudo bash install.sh'
@@ -82,6 +87,40 @@ replace-with = "vendored-sources"
 directory = "$KIT/cargo-vendor"
 EOF
 
+if [ -f source/Cargo.lock ]; then
+  awk '
+    /^source = "git\+/ {
+      line = $0
+      sub(/\r$/, "", line)
+      sub(/^source = "/, "", line)
+      sub(/"$/, "", line)
+      if (seen[line]++) next
+      print ""
+      print "[source.\"" line "\"]"
+      rest = line
+      sub(/^git\+/, "", rest)
+      sub(/#.*$/, "", rest)
+      q = ""
+      if (index(rest, "?") > 0) {
+        url = substr(rest, 1, index(rest, "?") - 1)
+        q = substr(rest, index(rest, "?") + 1)
+      } else {
+        url = rest
+      }
+      print "git = \"" url "\""
+      n = split(q, parts, "&")
+      for (i = 1; i <= n; i++) {
+        if (parts[i] == "") continue
+        eq = index(parts[i], "=")
+        if (eq > 0) {
+          print substr(parts[i], 1, eq - 1) " = \"" substr(parts[i], eq + 1) "\""
+        }
+      }
+      print "replace-with = \"vendored-sources\""
+    }
+  ' source/Cargo.lock >> "$CARGO_CFG"
+fi
+
 JOBS="$(read_cfg build.config CargoJobs '')"
 if [ -n "$JOBS" ]; then
   export CARGO_BUILD_JOBS="$JOBS"
@@ -116,7 +155,7 @@ echo "==> [2/4] 组装部署目录 $PKG ..."
 mkdir -p "$PKG"
 cp -f "$BIN" "$PKG/vaultwarden"
 cp -a web-vault "$PKG/web-vault"
-for f in vw-common.sh install.sh update.sh uninstall.sh reinstall.sh reset-admin-password.sh deploy.config install-linux.config; do
+for f in vw-common.sh install.sh update.sh uninstall.sh reinstall.sh restore-backup.sh reset-admin-password.sh deploy.config install-linux.config; do
   cp -f "$f" "$PKG/$f"
 done
 echo "$FEATURES" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -E '^(sqlite|sqlite_system|mysql|postgresql)$' > "$PKG/db-features.txt" || true
